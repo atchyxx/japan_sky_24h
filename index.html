@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>日本の空 24時間</title>
-<meta name="claude:search" content="日本の空を飛ぶ飛行機の1日を、実際の航跡データで3Dの地図に再生するThree.jsのページ。時刻を動かす、速さや視点を変える、空港ごとの出発と到着を見る、飛行機を選んで便名・機種・高度を調べる操作ができる。昼夜が移り変わる地球の上に航路が光る。Japan flight map, 24-hour air traffic timelapse, Flightradar24風。">
+<meta name="claude:search" content="日本の空を飛ぶ飛行機の1日を、実際の航跡データで3Dの地図に再生するThree.jsのページ。時刻を動かす、速さや視点を変える、空港ごとの出発と到着を見る、飛行機を選んで便名・機種・高度を調べる操作ができる。昼夜が移り変わる暗めの地球の上に、黄・青・白・灰色の航路が光る。色覚特性に配慮し、線の種類でも区別できる。Japan flight map, 24-hour air traffic timelapse, Flightradar24風。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
-:root{color-scheme:dark;--ink:#fff;--sub:#c6dbe4;--line:#3b6272;--panel:#0b2632;--btn:#143947;--dom:#ffe14d;--int:#ff7aa5;--over:#7fe6ff;--unk:#c3ccd0}
+:root{color-scheme:dark;--ink:#fff;--sub:#c6dbe4;--line:#3b6272;--panel:#0b2632;--btn:#143947;--dom:#ffd23f;--int:#4da2ff;--over:#ffffff;--unk:#a9a3a0}
 *{box-sizing:border-box;min-width:0}html,body{height:100%;margin:0;overflow:hidden}
 body{background:#04141c;color:var(--ink);font:500 15px/1.5 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",sans-serif}
 #gl{position:fixed;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;outline-offset:-4px}#gl:active{cursor:grabbing}
@@ -34,12 +34,14 @@ td button{all:unset;cursor:pointer;text-decoration:underline;text-underline-offs
 footer{position:fixed;left:0;right:0;bottom:0;padding:8px 20px 10px;background:linear-gradient(#04141c00,#04141ce0 26%)}
 #tl{position:relative;height:58px;margin-bottom:2px}#tl svg{width:100%;height:100%;display:block}#scrub{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;padding:0;margin:0}#tl:focus-within{outline:2px solid #fff;outline-offset:2px}
 .row{display:flex;gap:8px;align-items:center;overflow-x:auto;padding:4px 3px;scrollbar-width:none}.row i.g{width:8px;flex:none}
-.k::before{content:"";display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:-1px;background:var(--c)}.k[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+.row .k{background:#0b2632;color:#fff;border:2px solid #cfe3ea}.k::before{content:"";display:inline-block;width:30px;height:4px;margin-right:8px;vertical-align:4px;background:var(--c)}.k[data-k="1"]::before{height:7px;vertical-align:2px}.k[data-k="2"]::before{background:repeating-linear-gradient(90deg,var(--c) 0 8px,transparent 8px 11px)}.k[data-k="3"]::before{background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 8px)}
+.row .k[aria-pressed=false]{border:2px dashed #6c8894;color:#a9bfc8;text-decoration:line-through}.k[aria-pressed=false]::before{opacity:.4}
+.leg{display:flex;gap:8px;flex:none}
 #src{font-size:13px;color:var(--sub);margin:3px 0 0;white-space:nowrap;overflow-x:auto;scrollbar-width:none}#src a{color:inherit}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#04141c;z-index:9;font-size:17px}
 #open{display:none;position:fixed;right:16px;top:16px}
 @media(max-width:899px){#open{display:block}#side{top:64px;bottom:188px;width:min(318px,calc(100vw - 32px));z-index:3}header{left:16px}#card{left:16px;top:176px;z-index:2}footer{padding-inline:16px}}
-@media(max-width:600px){#src{white-space:normal;line-height:1.35}#side{bottom:240px}}
+@media(max-width:600px){#src{white-space:normal;line-height:1.35}#side{bottom:300px}.row{flex-wrap:wrap}.row i.g{display:none}#view{flex:1 1 0;width:0}#trail{flex:1 1 100%;min-height:36px}.leg{order:2;width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.row .k{padding:5px 0;font-size:13px;letter-spacing:-.05em;white-space:nowrap}.k::before{display:block;margin:0 auto 5px;vertical-align:0}}
 @media(max-height:640px){#card{top:16px;left:250px}}
 </style></head><body>
 <canvas id="gl" tabindex="0" aria-label="日本周辺の3D地図。ドラッグで移動・回転、ホイールやピンチで拡大、飛行機を押すと便の情報"></canvas><div id="labels" aria-hidden="true"></div>
@@ -58,7 +60,7 @@ footer{position:fixed;left:0;right:0;bottom:0;padding:8px 20px 10px;background:l
 <div class="row"><button id="play">一時停止</button><select id="speed" aria-label="再生の速さ"><option value="60">1分で1時間</option><option value="180">20秒で1時間</option><option value="360" selected>10秒で1時間</option><option value="900">4秒で1時間</option></select>
 <select id="view" aria-label="視点"><option value="all">日本全体</option><option value="top">真上から</option><option value="tyo">東京湾（羽田・成田）</option><option value="osa">関西・伊丹・神戸</option><option value="fuk">福岡・九州</option><option value="oka">沖縄</option><option value="cts">北海道</option><option value="" hidden>自由な視点</option></select>
 <button id="trail" aria-pressed="false">1日の全航路</button><i class="g"></i>
-<button class="k" style="--c:var(--dom)" data-k="0" aria-pressed="true">国内線</button><button class="k" style="--c:var(--int)" data-k="1" aria-pressed="true">国際線</button><button class="k" style="--c:var(--over)" data-k="2" aria-pressed="true">上空通過</button><button class="k" style="--c:var(--unk)" data-k="3" aria-pressed="true">一部だけ受信</button></div>
+<div class="leg" role="group" aria-label="便の種類（押すと表示を切り替え）"><button class="k" style="--c:var(--dom)" data-k="0" aria-pressed="true">国内線</button><button class="k" style="--c:var(--int)" data-k="1" aria-pressed="true">国際線</button><button class="k" style="--c:var(--over)" data-k="2" aria-pressed="true">上空通過</button><button class="k" style="--c:var(--unk)" data-k="3" aria-pressed="true">一部だけ受信</button></div></div>
 <p id="src">2026年12月29日の実際の航跡。受信できた便だけで、全便ではありません。途切れた区間と「約」の時刻は推定。高さは約10倍に強調。航跡：<a href="https://www.adsb.lol/">adsb.lol</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>）　空港：<a href="https://ourairports.com/data/">OurAirports</a>　地図：<a href="https://www.naturalearthdata.com/">Natural Earth</a></p></footer>
 <div id="load" role="status">航跡を読み込み中…</div>
 <script>for(const e of["error","unhandledrejection"])addEventListener(e,()=>{const l=document.getElementById("load");if(l)l.textContent="表示できませんでした。インターネット接続を確かめて、新しいSafari・Chrome・Edgeで開き直してください。"})</script>
