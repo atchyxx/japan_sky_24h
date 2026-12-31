@@ -24,6 +24,15 @@
 - 自家用機、ヘリコプター、自衛隊機など、航空会社の便名でないものは除いています
 - 高さは約10倍に強調しています
 
+## 飛行機を選ぶと分かること
+
+- いまの様子：高度、対地速度、上昇・降下、向き、到着までの時間
+- 機体：登録記号、登録国・地域、全長、全幅、エンジンの数、座席の目安
+- この便の飛び方：高度の移り変わりのグラフ、飛行時間、距離、最高高度、平均の速さ
+- この機体の1日：同じ機体が飛んだ便の一覧（押すとその便に移る）
+
+登録記号は受信記録の値、登録国は登録記号の先頭の文字から判定しています。登録記号が分からない便が160便あります。大きさと座席数は機種ごとの標準的な値で、その機体の実際の座席数ではありません。
+
 ## 配色
 
 色覚特性（1型・2型・3型・全色覚）での見え方を計算して選びました（`src/check_colors.py`）。色だけに頼らず、線の種類でも区別できます。
@@ -39,5 +48,6 @@
 
 - 航跡：[adsb.lol](https://www.adsb.lol/)（ODbL 1.0）。`data/flights.json` と `data/tracks.json` はその加工データで、同じODbLで提供します
 - 空港：[OurAirports](https://ourairports.com/data/)（パブリックドメイン）
+- 機種の大きさ・座席の目安：[EUROCONTROL Aircraft Performance Database](https://learningzone.eurocontrol.int/ilp/customs/ATCPFDB/)、Wikipedia（英語版）の各機種のページ
 - 地図：[Natural Earth](https://www.naturalearthdata.com/)（パブリックドメイン）
 - 3D表示：[Three.js](https://threejs.org/)（MIT License）

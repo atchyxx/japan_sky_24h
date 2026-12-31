@@ -132,7 +132,7 @@ def do(hx):
             return s
         s = cut(cut(s, T0, 1), T0 + DAY, 0)
         if len(s) < 2 or s[-1][0] <= T0 or s[0][0] >= T0 + DAY: continue
-        F.append([cs, t or '', k, a[0] if a else '', b[0] if b else '', None if dep is None else round(dep), None if arr is None else round(arr), len(s), ea + 2 * eb]); B.append(s)
+        F.append([cs, t or '', k, a[0] if a else '', b[0] if b else '', None if dep is None else round(dep), None if arr is None else round(arr), len(s), ea + 2 * eb, hx]); B.append(s)
     return F, B, st, est, R
 import multiprocessing as mp
 with mp.get_context('fork').Pool(5) as pool: res = pool.map(do, list(ac), 40)
@@ -155,6 +155,9 @@ for f, s in zip(F, B):
     f[7] = len(s); f[2] = 0 if x in JA and y in JA else 1; st['便名から補った'] += 1
 for f in F: st[f[2]] += 1
 o = sorted(range(len(F)), key=lambda i: B[i][0][0]); F = [F[i] for i in o]; B = [B[i] for i in o]
+# 機体の一覧（同じ機体の便をたどれるようにする）。便には番号だけを持たせる
+HX = sorted({f[9] for f in F}); no = {h: i for i, h in enumerate(HX)}
+for f in F: f[9] = no[f[9]]
 q = lambda v, a, b: max(0, min(65535, round((v - a) / (b - a) * 65535)))
 arrs = [[], [], [], []]
 for s in B:
@@ -165,7 +168,7 @@ mv = collections.Counter()
 for f in F:
     if f[5] is not None and 0 <= f[5] < DAY: mv[f[3]] += 1
     if f[6] is not None and 0 <= f[6] < DAY: mv[f[4]] += 1
-json.dump({'date': '2026-12-29', 'box': [W, E, S, N], 'airports': [[a[0], JA[a[0]], a[1], a[2], round(a[3])] for a in AP if mv[a[0]]], 'flights': F}, open(out + 'flights.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump({'date': '2026-12-29', 'box': [W, E, S, N], 'airports': [[a[0], JA[a[0]], a[1], a[2], round(a[3])] for a in AP if mv[a[0]]], 'aircraft': [ac[h][0] or '' for h in HX], 'flights': F}, open(out + 'flights.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print('空港を補った端', est); print('便', len(F), '点', len(arrs[0]), dict(st)); print('空港', len([1 for a in AP if mv[a[0]]]), mv.most_common(25))
 print(collections.Counter(f[0][:3] for f in F).most_common(45)); print(collections.Counter(f[1] for f in F).most_common(12))
 act = [sum(1 for s in B if s[0][0] - T0 <= h * 3600 <= s[-1][0] - T0) for h in range(25)]; print('毎時の飛行中', act)
