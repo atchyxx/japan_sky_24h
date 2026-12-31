@@ -1,12 +1,13 @@
-"""抜き出した航跡 → 便ごとの軽量データ (data/flights.json + data/tracks.json)
-使い方: python3 -I process.py airports.csv jp28.jsonl.gz jp29.jsonl.gz"""
+"""抜き出した航跡 → 便ごとの軽量データ (data/日付/flights.json + tracks.json)
+使い方: python3 -I process.py 2026-12-29 airports.csv 前日.jsonl.gz 当日.jsonl.gz
+（日本時間の1日はUTCの2日分にまたがる。結果は data/日付/ に入る）"""
 import sys, os, gzip, json, csv, re, math, struct, zlib, collections, datetime as D
-here = os.path.dirname(os.path.abspath(__file__)); out = here + '/../data/'
-T0 = D.datetime(2026, 12, 29, tzinfo=D.timezone(D.timedelta(hours=9))).timestamp(); DAY = 86400
+here = os.path.dirname(os.path.abspath(__file__)); data = here + '/../data/'; DATE = sys.argv[1]; out = f'{data}{DATE}/'; os.makedirs(out, exist_ok=True)
+T0 = D.datetime(*map(int, DATE.split('-')), tzinfo=D.timezone(D.timedelta(hours=9))).timestamp(); DAY = 86400
 W, E, S, N = 118, 155, 20, 50
 JA = dict(x.split(':') for x in '''NRT:成田 MMJ:松本 IBR:茨城 MUS:南鳥島 IWO:硫黄島 KIX:関西 SHM:南紀白浜 UKB:神戸 TJH:但馬 OBO:帯広 CTS:新千歳 HKD:函館 KUH:釧路 MMB:女満別 SHB:中標津 OKD:丘珠 WKJ:稚内 IKI:壱岐 UBJ:山口宇部 TSJ:対馬 MBE:紋別 AKJ:旭川 OIR:奥尻 RIS:利尻 KUM:屋久島 FUJ:五島福江 FUK:福岡 TNE:種子島 KOJ:鹿児島 KMI:宮崎 OIT:大分 KKJ:北九州 HSG:佐賀 KMJ:熊本 NGS:長崎 AXJ:天草 NGO:中部 ASJ:奄美 OKE:沖永良部 KKX:喜界 TKN:徳之島 NKM:名古屋(小牧) KMQ:小松 OKI:隠岐 FSZ:静岡 TOY:富山 NTQ:能登 HIJ:広島 OKJ:岡山 IZO:出雲 YGJ:米子 IWK:岩国 KCZ:高知 MYJ:松山 ITM:伊丹 TTJ:鳥取 TKS:徳島 TAK:高松 IWJ:石見 AOJ:青森 GAJ:山形 SDS:佐渡 FKS:福島 HHE:八戸 HNA:花巻 AXT:秋田 MSJ:三沢 KIJ:新潟 ONJ:大館能代 SDJ:仙台 SYO:庄内 HAC:八丈島 OIM:大島 MYE:三宅島 HND:羽田 OKO:横田 NJA:厚木 OKA:那覇 DNA:嘉手納 ISG:石垣 UEO:久米島 MMD:南大東 MMY:宮古 KTD:北大東 SHI:下地島 TRA:多良間 RNJ:与論 OGN:与那国'''.split())
 AP = []; FX = []
-for x in csv.DictReader(open(sys.argv[1], encoding='utf-8')):
+for x in csv.DictReader(open(sys.argv[2], encoding='utf-8')):
     la, lo = float(x['latitude_deg']), float(x['longitude_deg']); el = float(x['elevation_ft'] or 0)
     if x['iso_country'] == 'JP' and x['iata_code'] in JA: AP.append((x['iata_code'], la, lo, el))
     elif x['iso_country'] != 'JP' and x['type'] == 'large_airport' and x['iata_code'] and S < la < N and W < lo < E: FX.append((x['iata_code'], la, lo, el))
@@ -20,14 +21,14 @@ def near(p, ground):
     return best and (best[1][0], best[0], h)if best else None
 # 日本の陸地に近いか（上空通過の判定用）
 mask = set()
-for o in json.load(open(out + 'land.json')):
+for o in json.load(open(data + 'land.json')):
     if o['jp']:
         for i in range(0, len(o['p']), 2):
             x, y = o['p'][i], o['p'][i + 1]
             for a in range(-1, 2):
                 for b in range(-1, 2): mask.add((int(x * 4) + a, int(y * 4) + b))
 ac = collections.defaultdict(lambda: [None, None, []])
-for f in sys.argv[2:]:
+for f in sys.argv[3:]:
     for l in gzip.open(f, 'rt'):
         d = json.loads(l); a = ac[d['hex']]; a[0] = d['r'] or a[0]; a[1] = d['t'] or a[1]; a[2] += d['p']
 def legs(P):
@@ -168,7 +169,7 @@ mv = collections.Counter()
 for f in F:
     if f[5] is not None and 0 <= f[5] < DAY: mv[f[3]] += 1
     if f[6] is not None and 0 <= f[6] < DAY: mv[f[4]] += 1
-json.dump({'date': '2026-12-29', 'box': [W, E, S, N], 'airports': [[a[0], JA[a[0]], a[1], a[2], round(a[3])] for a in AP if mv[a[0]]], 'aircraft': [ac[h][0] or '' for h in HX], 'flights': F}, open(out + 'flights.json', 'w'), ensure_ascii=False, separators=(',', ':'))
+json.dump({'date': DATE, 'box': [W, E, S, N], 'airports': [[a[0], JA[a[0]], a[1], a[2], round(a[3])] for a in AP if mv[a[0]]], 'aircraft': [ac[h][0] or '' for h in HX], 'flights': F}, open(out + 'flights.json', 'w'), ensure_ascii=False, separators=(',', ':'))
 print('空港を補った端', est); print('便', len(F), '点', len(arrs[0]), dict(st)); print('空港', len([1 for a in AP if mv[a[0]]]), mv.most_common(25))
 print(collections.Counter(f[0][:3] for f in F).most_common(45)); print(collections.Counter(f[1] for f in F).most_common(12))
 act = [sum(1 for s in B if s[0][0] - T0 <= h * 3600 <= s[-1][0] - T0) for h in range(25)]; print('毎時の飛行中', act)

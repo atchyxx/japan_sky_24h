@@ -4,14 +4,19 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const $=s=>document.querySelector(s),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,sm=(a,b,x)=>{x=clamp((x-a)/(b-a));return x*x*(3-2*x)},DAY=86400;
 // ── データ ──
 const get=async f=>window.DATA?.[f]??(await fetch('data/'+f)).json();
-const [D,land,b64]=await Promise.all(['flights.json','land.json','tracks.json'].map(get));
-const raw=new Uint16Array(Uint8Array.from(atob(b64[0]),c=>c.charCodeAt(0)).buffer),NP=raw.length/4,[W,E,S,N]=D.box;
-const tt=new Float32Array(NP),lo=new Float32Array(NP),la=new Float32Array(NP),al=new Float32Array(NP);
-for(let i=0;i<NP;i++){tt[i]=raw[i]/65535*DAY;lo[i]=W+raw[NP+i]/65535*(E-W);la[i]=S+raw[2*NP+i]/65535*(N-S);al[i]=raw[3*NP+i]}
-let o=0;const F=D.flights.map((f,i)=>{const r={i,cs:f[0],type:f[1],k:f[2],a:f[3],b:f[4],dep:f[5],arr:f[6],est:f[8],ac:f[9],s:o,e:o+f[7]-1};o+=f[7];return r});
-const AP=D.airports.map(a=>({id:a[0],n:a[1],la:a[2],lo:a[3],el:a[4],dep:[],arr:[],p:0})),byId=Object.fromEntries(AP.map(a=>[a.id,a]));
-for(const f of F){if(f.dep!=null&&f.dep>=0&&f.dep<DAY)byId[f.a]?.dep.push(f);if(f.arr!=null&&f.arr>=0&&f.arr<DAY)byId[f.b]?.arr.push(f)}
-for(const a of AP)a.tot=a.dep.length+a.arr.length;AP.sort((x,y)=>y.tot-x.tot);
+// 日付の一覧と地図は最初に、便と航跡は選んだ日だけ読む
+const [DAYS,land]=await Promise.all(['days.json','land.json'].map(get)),load=d=>Promise.all([get(d+'/flights.json'),get(d+'/tracks.json')]);
+let D,W,E,S,N,NP,tt,lo,la,al,F,AP,byId,REG,FLEET,day=DAYS.find(d=>d.d===new URLSearchParams(location.search).get('d'))||DAYS.at(-1);
+function ingest(d,b64){D=d;const raw=new Uint16Array(Uint8Array.from(atob(b64[0]),c=>c.charCodeAt(0)).buffer);NP=raw.length/4;[W,E,S,N]=D.box;
+ tt=new Float32Array(NP);lo=new Float32Array(NP);la=new Float32Array(NP);al=new Float32Array(NP);
+ for(let i=0;i<NP;i++){tt[i]=raw[i]/65535*DAY;lo[i]=W+raw[NP+i]/65535*(E-W);la[i]=S+raw[2*NP+i]/65535*(N-S);al[i]=raw[3*NP+i]}
+ let o=0;F=D.flights.map((f,i)=>{const r={i,cs:f[0],type:f[1],k:f[2],a:f[3],b:f[4],dep:f[5],arr:f[6],est:f[8],ac:f[9],s:o,e:o+f[7]-1};o+=f[7];return r});
+ AP=D.airports.map(a=>({id:a[0],n:a[1],la:a[2],lo:a[3],el:a[4],dep:[],arr:[],p:0}));byId=Object.fromEntries(AP.map(a=>[a.id,a]));
+ for(const f of F){if(f.dep!=null&&f.dep>=0&&f.dep<DAY)byId[f.a]?.dep.push(f);if(f.arr!=null&&f.arr>=0&&f.arr<DAY)byId[f.b]?.arr.push(f)}
+ for(const a of AP)a.tot=a.dep.length+a.arr.length;AP.sort((x,y)=>y.tot-x.tot);
+ REG=D.aircraft;FLEET=REG.map(()=>[]);for(const f of F)FLEET[f.ac].push(f);
+ for(const a of AP){a.dep.sort((x,y)=>x.dep-y.dep);a.arr.sort((x,y)=>x.arr-y.arr);a.depT=a.dep.map(f=>f.dep);a.arrT=a.arr.map(f=>f.arr)}}
+ingest(...await load(day.d));
 const FX={ICN:'ソウル（仁川）',GMP:'ソウル（金浦）',PUS:'釜山',CJU:'済州',TAE:'大邱',CJJ:'清州',TPE:'台北（桃園）',TSA:'台北（松山）',KHH:'高雄',RMQ:'台中',PVG:'上海（浦東）',SHA:'上海（虹橋）',DLC:'大連',TAO:'青島',HGH:'杭州',NKG:'南京',SHE:'瀋陽',HRB:'ハルビン',CGQ:'長春',XMN:'厦門',FOC:'福州',VVO:'ウラジオストク',KHV:'ハバロフスク',UUS:'ユジノサハリンスク',PEK:'北京',PKX:'北京（大興）',TSN:'天津'};
 const KN=['国内線','国際線','上空通過','一部だけ受信'];const place=(id,f)=>byId[id]?.n||FX[id]||(id?id:f.k===3?'不明':'海外');
 const AL={ANA:'ANA（全日空）',AKX:'ANAウイングス',JAL:'JAL（日本航空）',JLJ:'ジェイエア',JTA:'日本トランスオーシャン航空',RAC:'琉球エアーコミューター',JAC:'日本エアコミューター',SKY:'スカイマーク',SFJ:'スターフライヤー',ADO:'AIRDO',SNJ:'ソラシドエア',APJ:'ピーチ',JJP:'ジェットスター・ジャパン',SJO:'スプリング・ジャパン',TZP:'ZIPAIR',IBX:'IBEXエアラインズ',FDA:'フジドリームエアラインズ',ORC:'オリエンタルエアブリッジ',AHX:'天草エアライン',NTH:'北海道エアシステム',NCA:'日本貨物航空（貨物）',KAL:'大韓航空',AAR:'アシアナ航空',JJA:'チェジュ航空',TWB:'ティーウェイ航空',JNA:'ジンエアー',ABL:'エアプサン',CAL:'チャイナエアライン',EVA:'エバー航空',SJX:'スターラックス航空',TTW:'タイガーエア台湾',CPA:'キャセイパシフィック航空',HKE:'香港エクスプレス',CRK:'香港航空',CES:'中国東方航空',CSN:'中国南方航空',CCA:'中国国際航空',CQH:'春秋航空',DKH:'吉祥航空',UAL:'ユナイテッド航空',DAL:'デルタ航空',AAL:'アメリカン航空',SIA:'シンガポール航空',THA:'タイ国際航空',HVN:'ベトナム航空',VJC:'ベトジェットエア',PAL:'フィリピン航空',CEB:'セブパシフィック航空',QFA:'カンタス航空',AFR:'エールフランス',DLH:'ルフトハンザ',BAW:'ブリティッシュ・エアウェイズ',FIN:'フィンエアー',THY:'ターキッシュエアラインズ',UAE:'エミレーツ航空',QTR:'カタール航空',FDX:'フェデックス（貨物）',UPS:'UPS（貨物）',GTI:'アトラス航空',CKS:'カリッタ航空（貨物）',PAC:'ポーラーエアカーゴ（貨物）',ESR:'イースター航空',EOK:'エアロK',ASV:'エアソウル',APZ:'エアプレミア',AIH:'エアインチョン（貨物）',HGB:'グレーターベイ航空',AHK:'エアホンコン（貨物）',AMU:'マカオ航空',ACA:'エア・カナダ',WJA:'ウエストジェット',ASA:'アラスカ航空',AMX:'アエロメヒコ',TGW:'スクート',JST:'ジェットスター航空',ANZ:'ニュージーランド航空',TVJ:'タイ・ベトジェットエア',TAX:'タイ・エアアジアX',AIQ:'タイ・エアアジア',TLM:'タイ・ライオンエア',AXM:'エアアジア',XAX:'エアアジアX',MAS:'マレーシア航空',MXD:'バティックエア・マレーシア',GIA:'ガルーダ・インドネシア航空',AIC:'エア・インディア',ALK:'スリランカ航空',MGL:'MIATモンゴル航空',KZR:'エア・アスタナ',TOK:'トキエア',CXA:'厦門航空',CDG:'山東航空',CSH:'上海航空',CSC:'四川航空',CHH:'海南航空',CSZ:'深圳航空',CSS:'順豊航空（貨物）',CYZ:'中国郵政航空（貨物）',CKK:'中国貨運航空（貨物）',CAO:'中国国際貨運航空（貨物）',BOX:'エアロロジック（貨物）',CLX:'カーゴルックス航空（貨物）',GEC:'ルフトハンザ・カーゴ（貨物）',DHK:'DHLエア（貨物）',KLM:'KLMオランダ航空',SAS:'スカンジナビア航空',SWR:'スイス国際航空',ITY:'ITAエアウェイズ',IBE:'イベリア航空',ETD:'エティハド航空',VJT:'ビスタジェット（貸切機）'};
@@ -20,7 +25,6 @@ const TY={B738:'ボーイング737-800',B38M:'ボーイング737 MAX 8',B763:'�
 const SP={B737:[34,36,2,0],B738:[39,36,2,160],B739:[42,36,2,180],B38M:[39,36,2,180],B39M:[42,36,2,190],B743:[71,60,4,0],B744:[71,64,4,420],B748:[76,68,4,470],B752:[47,38,2,200],B763:[55,48,2,270],B772:[64,61,2,310],B773:[74,61,2,400],B77L:[64,65,2,320],B77W:[74,65,2,390],B788:[57,60,2,240],B789:[63,60,2,300],B78X:[68,60,2,340],A319:[34,34,2,120],A320:[38,34,2,150],A20N:[38,36,2,170],A321:[45,34,2,190],A21N:[45,36,2,210],A332:[59,60,2,250],A333:[64,60,2,280],A339:[64,64,2,290],A343:[64,60,4,0],A359:[67,65,2,330],A35K:[74,65,2,370],A388:[73,80,4,530],BCS3:[39,35,2,150],E170:[30,26,2,70],E75S:[32,26,2,80],E75L:[32,29,2,80],E190:[36,29,2,100],CRJ7:[33,23,2,70],DH8D:[33,28,2,80,1],AT46:[23,25,2,50,1],AT76:[27,27,2,70,1],MD11:[61,52,3,0],GLF6:[30,30,2,0],GLEX:[30,29,2,0],GL7T:[34,32,2,0],G280:[20,19,2,0],CL60:[21,20,2,0],BE20:[13,17,2,0,1]};
 // 登録記号の先頭 → 登録国・地域
 const RC=[[/^JA/,'日本'],[/^HL/,'韓国'],[/^B-\d{5}/,'台湾'],[/^B-[HKL]/,'香港'],[/^B-M/,'マカオ'],[/^B-/,'中国'],[/^N\d/,'アメリカ'],[/^9V/,'シンガポール'],[/^HS/,'タイ'],[/^VN/,'ベトナム'],[/^RP/,'フィリピン'],[/^9M/,'マレーシア'],[/^PK/,'インドネシア'],[/^VH/,'オーストラリア'],[/^ZK/,'ニュージーランド'],[/^C-/,'カナダ'],[/^VT/,'インド'],[/^4R/,'スリランカ'],[/^JU/,'モンゴル'],[/^UP/,'カザフスタン'],[/^UK/,'ウズベキスタン'],[/^A6/,'アラブ首長国連邦'],[/^A7/,'カタール'],[/^TC/,'トルコ'],[/^D-/,'ドイツ'],[/^F-/,'フランス'],[/^G-/,'イギリス'],[/^OH/,'フィンランド'],[/^PH/,'オランダ'],[/^HB/,'スイス'],[/^EC/,'スペイン'],[/^(EI|I-)/,'イタリア'],[/^(SE|LN|OY)/,'北欧'],[/^LX/,'ルクセンブルク'],[/^9H/,'マルタ'],[/^X[AB]/,'メキシコ'],[/^ET/,'エチオピア'],[/^VP-C/,'ケイマン諸島']];
-const REG=D.aircraft,FLEET=REG.map(()=>[]);for(const f of F)FLEET[f.ac].push(f);
 // ── 球面 → 画面の座標（日本の中央を真上に。1°≒1.75） ──
 const R0=100,LO0=137.2*Math.PI/180,LA0=35.6*Math.PI/180,s0=Math.sin(LA0),c0=Math.cos(LA0),HX=10/6371*R0*.3048/1000;
 function sp(x,y,h,v){const l=x*Math.PI/180-LO0,p=y*Math.PI/180,cp=Math.cos(p),sy=Math.sin(p),cl=Math.cos(l),r=R0+h;v[0]=r*cp*Math.sin(l);v[1]=r*(sy*s0+cp*cl*c0)-R0;v[2]=-r*(sy*c0-cp*cl*s0);return v}
@@ -40,15 +44,17 @@ const sea=new THREE.Mesh(new THREE.SphereGeometry(R0-.03,192,128),seaM);sea.posi
  const m=new THREE.Mesh(geo(V,Ed),mk(`void main(){float l=lit(vN);vec3 c=mix(vec3(0.0176,0.0395,0.0497),vec3(0.0545,0.0802,0.0782),l)+vec3(.07,.035,.02)*dusk(vN);gl_FragColor=vec4(c,vE);\n#include <colorspace_fragment>\n}`));m.renderOrder=1;scene.add(m);
  const ln=new THREE.LineSegments(geo(L,Le),mk(`void main(){float l=lit(vN);gl_FragColor=vec4(mix(vec3(.11,.34,.42),vec3(.62,.74,.72),l),vE*mix(.6,.8,l));\n#include <colorspace_fragment>\n}`));ln.renderOrder=2;scene.add(ln)}
 // ── 航跡：全便を1つのメッシュにし、時刻だけで光らせる ──
-const COL=['#ffd23f','#4da2ff','#ffffff','#a9a3a0'].map(c=>new THREE.Color(c)),vis=new Uint8Array(F.length);
-const A=[],B=[],K=[],IDX=[],pa=[0,0,0],pb=[0,0,0];
+const COL=['#ffd23f','#4da2ff','#ffffff','#a9a3a0'].map(c=>new THREE.Color(c));let vis;
+const pa=[0,0,0],pb=[0,0,0];let A,B,K,IDX,ORD,START,LONG,tg,vat;
+function weave(){vis=new Uint8Array(F.length);A=[];B=[];K=[];IDX=[];
 for(const f of F)for(let i=f.s;i<f.e;i++){const n=Math.max(1,Math.ceil(Math.hypot(lo[i+1]-lo[i],la[i+1]-la[i])/.8));for(let j=0;j<n;j++){const u=j/n,v=(j+1)/n;sp(mix(lo[i],lo[i+1],u),mix(la[i],la[i+1],u),mix(al[i],al[i+1],u)*HX+.04,pa);sp(mix(lo[i],lo[i+1],v),mix(la[i],la[i+1],v),mix(al[i],al[i+1],v)*HX+.04,pb);A.push(...pa,mix(tt[i],tt[i+1],u));B.push(...pb,mix(tt[i],tt[i+1],v));K.push(COL[f.k].r,COL[f.k].g,COL[f.k].b);IDX.push(f.i)}}
 // 時刻順に並べ、いま光っている範囲だけを描く
-const ORD=Uint32Array.from(IDX.keys()).sort((x,y)=>A[x*4+3]-A[y*4+3]),START=Float32Array.from(ORD,i=>A[i*4+3]);let LONG=0;for(let i=0;i<IDX.length;i++)LONG=Math.max(LONG,B[i*4+3]-A[i*4+3]);
+ORD=Uint32Array.from(IDX.keys()).sort((x,y)=>A[x*4+3]-A[y*4+3]);START=Float32Array.from(ORD,i=>A[i*4+3]);LONG=0;for(let i=0;i<IDX.length;i++)LONG=Math.max(LONG,B[i*4+3]-A[i*4+3]);
+tg?.dispose();tg=ribbon(ORD);vat=tg.attributes.vi}
 function ribbon(L){const n=L.length,g=new THREE.BufferGeometry(),q=new Int8Array(n*12),a=new Float32Array(n*16),b=new Float32Array(n*16),c=new Uint8Array(n*16),v=new Float32Array(n*8),ix=new Uint32Array(n*6),cn=[0,-1,1,-1,1,1,0,1],qi=[0,1,2,0,2,3];
  for(let s=0;s<n;s++){const i=L[s];for(let k=0;k<4;k++){const w=s*4+k;q[w*3]=cn[k*2];q[w*3+1]=cn[k*2+1];for(let z=0;z<4;z++){a[w*4+z]=A[i*4+z];b[w*4+z]=B[i*4+z]}for(let z=0;z<3;z++)c[w*4+z]=Math.round(K[i*3+z]*255);c[w*4+3]=F[IDX[i]].k*80;v[w*2]=1;v[w*2+1]=IDX[i]}for(let k=0;k<6;k++)ix[s*6+k]=s*4+qi[k]}
  g.setAttribute('position',new THREE.BufferAttribute(q,3));g.setAttribute('pa',new THREE.BufferAttribute(a,4));g.setAttribute('pb',new THREE.BufferAttribute(b,4));g.setAttribute('col',new THREE.BufferAttribute(c,4,true));g.setAttribute('vi',new THREE.BufferAttribute(v,2));g.setIndex(new THREE.BufferAttribute(ix,1));return g}
-const tg=ribbon(ORD),vat=tg.attributes.vi,lower=t=>{let l=0,r=START.length;while(l<r){const m=l+r>>1;START[m]<t?l=m+1:r=m}return l};
+weave();const lower=t=>{let l=0,r=START.length;while(l<r){const m=l+r>>1;START[m]<t?l=m+1:r=m}return l};
 function range(){const s=allOn?0:lower(T-U.tail.value-LONG),e=lower(T);tg.setDrawRange(s*6,(e-s)*6)}
 const tm=new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
  vertexShader:`attribute vec4 pa,pb;attribute vec4 col;attribute vec2 vi;uniform float T,tail,all,wid,sel;uniform vec2 px;varying float vt,vy,vs,vk;varying vec3 vc;void main(){vk=col.a*255./80.;float wd=wid*(vk>.5&&vk<1.5?1.35:1.);bool s=abs(vi.y-sel)<.5;vs=s?1.:0.;vc=col.rgb;vt=mix(pa.w,pb.w,position.x);vy=position.y;
@@ -64,14 +70,14 @@ const plane=(()=>{const body=new THREE.CapsuleGeometry(.075,.86,5,12).rotateX(Ma
 const rim=plane.clone();{const p=rim.attributes.position,n=rim.attributes.normal;for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)+n.getX(i)*.035,p.getY(i)+n.getY(i)*.035,p.getZ(i)+n.getZ(i)*.035)}
 const MAX=1200,pm=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true}),pl=new THREE.InstancedMesh(plane,pm,MAX);pl.frustumCulled=false;pl.setColorAt(0,COL[0]);pl.renderOrder=6;scene.add(pl);const pr=new THREE.InstancedMesh(rim,new THREE.MeshBasicMaterial({color:'#04141c',side:THREE.BackSide,transparent:true}),MAX);pr.instanceMatrix=pl.instanceMatrix;pr.frustumCulled=false;pr.renderOrder=5;scene.add(pr);
 // ── 空港 ──
-const ag=new THREE.BufferGeometry(),apos=[],aw=new Float32Array(AP.length*2);for(const a of AP)apos.push(...sp(a.lo,a.la,.05,pa)),a.v=new THREE.Vector3(...pa);ag.setAttribute('position',new THREE.Float32BufferAttribute(apos,3));ag.setAttribute('w',new THREE.BufferAttribute(aw,2));
+let ag,aw;function pins(){ag?.dispose();ag=new THREE.BufferGeometry();const apos=[];aw=new Float32Array(AP.length*2);for(const a of AP)apos.push(...sp(a.lo,a.la,.05,pa)),a.v=new THREE.Vector3(...pa);ag.setAttribute('position',new THREE.Float32BufferAttribute(apos,3));ag.setAttribute('w',new THREE.BufferAttribute(aw,2));
+ $('#labels').replaceChildren(...AP.map(a=>{const e=document.createElement('span');e.textContent=a.n;a.w=a.n.length*13+8;return a.e=e}))}pins();
 const am=new THREE.ShaderMaterial({uniforms:{...U,dpr:{value:1}},transparent:true,depthWrite:false,vertexShader:`attribute vec2 w;uniform float dpr;varying vec2 vw;void main(){vw=w;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=(w.x+26.*w.y)*2.*dpr;}`,fragmentShader:`varying vec2 vw;void main(){float r=length(gl_PointCoord-.5)*2.,R=vw.x+26.*vw.y,d=r*R;float a=smoothstep(vw.x*.62,vw.x*.45,d),ring=smoothstep(2.6,0.,abs(d-R+3.))*(1.-vw.y)*step(.01,vw.y);if(a+ring<.01)discard;gl_FragColor=vec4(1.,1.,1.,max(a,ring*.8));}`});
 const apts=new THREE.Points(ag,am);apts.frustumCulled=false;apts.renderOrder=3;scene.add(apts);
-const labs=AP.map(a=>{const e=document.createElement('span');e.textContent=a.n;$('#labels').append(e);a.w=a.n.length*13+8;return a.e=e});
 // ── 位置 ──
-const BK=600,bk=Array.from({length:145},()=>[]);for(const f of F)for(let b=Math.floor(tt[f.s]/BK);b<=Math.min(144,Math.floor(tt[f.e]/BK));b++)bk[b].push(f);
+const BK=600;let bk,curve,PEAK;function bins(){bk=Array.from({length:145},()=>[]);for(const f of F)for(let b=Math.floor(tt[f.s]/BK);b<=Math.min(144,Math.floor(tt[f.e]/BK));b++)bk[b].push(f);
+ curve=Array.from({length:289},(_,i)=>{const t=Math.min(i*300,DAY-1);return bk[Math.floor(t/BK)].filter(f=>tt[f.s]<=t&&tt[f.e]>=t).length});PEAK=Math.max(...curve)}bins();
 const g=[0,0,0,0];function at(f,T,r=g){if(T<tt[f.s]||T>tt[f.e])return null;let a=f.s,b=f.e;while(b-a>1){const m=a+b>>1;tt[m]<=T?a=m:b=m}const u=clamp((T-tt[a])/(tt[b]-tt[a]||1));r[0]=mix(lo[a],lo[b],u);r[1]=mix(la[a],la[b],u);r[2]=mix(al[a],al[b],u);return r}
-const curve=Array.from({length:289},(_,i)=>{const t=Math.min(i*300,DAY-1);return bk[Math.floor(t/BK)].filter(f=>tt[f.s]<=t&&tt[f.e]>=t).length}),PEAK=Math.max(...curve);
 let allOn=false,T=25200,playing=true,rate=360,sel=null,follow=false,ap=AP[0],only=false,airborne=[],cnt=0;const on=[1,1,1,1];
 function filter(){for(const f of F)vis[f.i]=+(on[f.k]&&(!only||f.a===ap.id||f.b===ap.id));for(let i=0;i<vat.array.length;i+=2)vat.array[i]=vis[vat.array[i+1]];vat.needsUpdate=true;setAll()}
 function setAll(){let n=0;for(const v of vis)n+=v;U.all.value=allOn?clamp(110/(n+1),.028,.4):0}
@@ -81,9 +87,11 @@ function planes(){let n=0;cnt=0;airborne.length=0;const D=cam.position.distanceT
   const t2=T+20<=tt[f.e]?20:-20;at(f,T+t2,h2)||at(f,clamp(T+t2,tt[f.s],tt[f.e]),h2);Q.set(...sp(h2[0],h2[1],h2[2]*HX+.04,pb));Z.copy(P).sub(Q);if(t2<0)Z.negate();if(Z.lengthSq()<1e-10)Z.set(0,0,1);Z.normalize();Y.copy(P);Y.y+=R0;Y.normalize();X.crossVectors(Y,Z).normalize();Y.crossVectors(Z,X);const s=sz*(f===sel?2.1:WIDE.test(f.type)?1.2:SMALL.test(f.type)?.78:1);M.makeBasis(X,Y,Z).scale(Q.setScalar(s)).setPosition(P);pl.setMatrixAt(n,M);pl.setColorAt(n++,COL[f.k]);airborne.push(f)}
  pl.count=pr.count=n;pl.instanceMatrix.needsUpdate=true;pl.instanceColor.needsUpdate=true}
 const cA=new THREE.Color('#04141c'),cB=new THREE.Color('#345a6a'),cC=new THREE.Color('#7a5548');
-function sky(){const h=T/3600,sl=(135-(h-12)*15+.5)*Math.PI/180-LO0,sd=-23.2*Math.PI/180,x=Math.cos(sd)*Math.sin(sl),up=Math.sin(sd)*s0+Math.cos(sd)*Math.cos(sl)*c0,no=Math.sin(sd)*c0-Math.cos(sd)*Math.cos(sl)*s0;U.sun.value.set(x,up,-no);const d=sm(-.14,.22,up);U.day.value=d;scene.background.copy(cA).lerp(cB,d*.62).lerp(cC,Math.exp(-up*up*80)*.3)}
+// 日付から太陽の赤緯と、時計とのずれ(分)を求める
+let SD,EQ,RISE;function season(){const[y,m,d]=day.d.split('-').map(Number),n=(Date.UTC(y,m-1,d)-Date.UTC(y,0,0))/864e5,b=(n-81)*2*Math.PI/365;SD=23.44*Math.sin((284+n)*2*Math.PI/365)*Math.PI/180;EQ=9.87*Math.sin(2*b)-7.53*Math.cos(b)-1.5*Math.sin(b);
+ const p=35.68*Math.PI/180,w=Math.acos((Math.sin(-.833*Math.PI/180)-Math.sin(p)*Math.sin(SD))/(Math.cos(p)*Math.cos(SD)))*720/Math.PI,no=720-EQ-(139.77-135)*4;RISE=[(no-w)*60,(no+w)*60]}season();
+function sky(){const h=T/3600,sl=(135-(h-12)*15-EQ/4)*Math.PI/180-LO0,sd=SD,x=Math.cos(sd)*Math.sin(sl),up=Math.sin(sd)*s0+Math.cos(sd)*Math.cos(sl)*c0,no=Math.sin(sd)*c0-Math.cos(sd)*Math.cos(sl)*s0;U.sun.value.set(x,up,-no);const d=sm(-.14,.22,up);U.day.value=d;scene.background.copy(cA).lerp(cB,d*.62).lerp(cC,Math.exp(-up*up*80)*.3)}
 function airports(){AP.forEach((a,i)=>{let p=1;for(const L of[a.depT,a.arrT]){let l=0,r=L.length;while(l<r){const m=l+r>>1;L[m]<=T?l=m+1:r=m}if(l)p=Math.min(p,(T-L[l-1])/420)}aw[i*2]=a===ap?9:3.2+Math.sqrt(a.tot)*.13;aw[i*2+1]=p<1?Math.max(.02,p):0});ag.attributes.w.needsUpdate=true}
-for(const a of AP){a.dep.sort((x,y)=>x.dep-y.dep);a.arr.sort((x,y)=>x.arr-y.arr);a.depT=a.dep.map(f=>f.dep);a.arrT=a.arr.map(f=>f.arr)}
 let VW=1,VH=1;function fit(){VW=innerWidth;VH=innerHeight;const d=Math.min(devicePixelRatio,2);R.setPixelRatio(d);R.setSize(VW,VH,false);cam.aspect=VW/VH;const s=innerWidth>=900?167:0;cam.setViewOffset(VW,VH,s,VW<=600&&!$('#card').hidden?VH*.21:VH*.03,VW,VH);cam.updateProjectionMatrix();U.px.value.set(VW/2,VH/2);U.wid.value=VW<700?1.5:1.9;am.uniforms.dpr.value=d}
 function labels(){const u=[],lim=VW<700?14:30;let n=0;const box=e=>{const r=e.getBoundingClientRect();if(r.width)u.push([r.left,r.top,r.right,r.bottom])};for(const e of boxes)box(e);const near=cam.position.distanceTo(ctl.target);
  for(const a of a1()){P.copy(a.v);Q.copy(cam.position).sub(P);X.copy(P);X.y+=R0;const face=Q.dot(X)>0;P.project(cam);const x=(P.x+1)/2*VW,y=(1-P.y)/2*VH,b=[x+7,y-10,x+7+a.w,y+10],ok=face&&P.z<1&&x>0&&b[2]<VW&&y>0&&y<VH&&n<lim&&(a===ap||a.tot>(near>45?18:near>20?6:0))&&!u.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1]);if(ok){u.push(b);n++;a.e.style.transform=`translate(${b[0].toFixed(1)}px,${b[1].toFixed(1)}px)`}a.e.style.visibility=ok?'visible':'hidden'}}
@@ -95,7 +103,7 @@ function go(v,now){const[p,t]=goal(v);follow=false;$('#fol').setAttribute('aria-
 ctl.addEventListener('start',()=>{fly=null;$('#view').value=''});
 // ── 文字 ──
 const hm=t=>`${String(Math.floor(t/3600)).padStart(2,'0')}:${String(Math.floor(t/60)%60).padStart(2,'0')}`,txt=(s,v)=>{const e=$(s);if(e.textContent!==v)e.textContent=v};
-const say=h=>h<5?'深夜。貨物便と長距離の国際線が飛ぶ':h<7?'朝いちばんの便が動きだす':h<10?'朝の出発が重なり、各地へ広がる':h<16?'昼の便が、行き先で折り返して飛び続ける':h<19?'日が沈み、夕方の便が行き交う':h<21.5?'夜の便が羽田・伊丹などへ戻ってくる':'国内線が終わりに近づく';
+const say=h=>h<5?'深夜。貨物便と長距離の国際線が飛ぶ':h<7?'朝いちばんの便が動きだす':h<10?'朝の出発が重なり、各地へ広がる':h<16?'昼の便が、行き先で折り返して飛び続ける':h<19?'夕方の便が行き交う':h<21.5?'夜の便が羽田・伊丹などへ戻ってくる':'国内線が終わりに近づく';
 let lastMin=-1;function board(){const m=Math.floor(T/60);if(m===lastMin)return;lastMin=m;const ev=[...ap.dep.map(f=>[f.dep,f,1]),...ap.arr.map(f=>[f.arr,f,0])].filter(e=>e[0]>=T).sort((a,b)=>a[0]-b[0]).slice(0,12);
  $('#bd').replaceChildren(...(ev.length?ev:[null]).map(e=>{const r=document.createElement('tr'),c=t=>{const d=r.insertCell();d.append(t);return d};if(!e){c('この後の発着はありません');return r}c((e[1].est&(e[2]?1:2)?'約':'')+hm(e[0])).className='num';c(e[2]?'出発':'到着');const b=document.createElement('button');b.textContent=e[1].cs;b.className='num';b.onclick=()=>pick(e[1],true);c(b);c(e[2]?place(e[1].b,e[1]):place(e[1].a,e[1]));return r}));
  document.querySelectorAll('#hrs i').forEach((e,i)=>e.className=i===Math.floor(T/3600)?'on':'')}
@@ -126,18 +134,26 @@ const setPlay=v=>{playing=v;$('#play').textContent=v?'一時停止':'再生'};$(
 $('#speed').onchange=e=>rate=+e.target.value;$('#view').onchange=e=>go(e.target.value);$('#scrub').oninput=e=>{T=+e.target.value};
 $('#trail').onclick=e=>{const v=!allOn;allOn=v;setAll();e.currentTarget.setAttribute('aria-pressed',v);if(v&&T<DAY*.9){T=DAY-60;setPlay(false)}};
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=+b.dataset.k;on[k]^=1;b.setAttribute('aria-pressed',!!on[k]);filter()});
-$('#ap').append(...AP.map(a=>new Option(`${a.n}（${a.id}）`,a.id)));$('#ap').onchange=e=>setAp(byId[e.target.value]);$('#only').onchange=e=>{only=e.target.checked;filter()};
-$('#ql').append(...[...new Set(F.map(f=>f.cs))].sort().map(c=>new Option(c)));$('#q').onchange=e=>{const q=e.target.value.toUpperCase().replace(/[\s便]/g,'').replace(/^NH/,'ANA').replace(/^JL/,'JAL');if(!q)return;const rg=q.replace(/-/g,''),c=F.filter(f=>f.cs===q||REG[f.ac]&&REG[f.ac].replace(/-/g,'')===rg),f=c.find(f=>tt[f.e]>=T)||c[0]||F.find(f=>f.cs.startsWith(q));e.target.setCustomValidity(f?'':'この日のデータに見つかりません');e.target.reportValidity();if(f)pick(f,true)};$('#q').oninput=e=>e.target.setCustomValidity('');
+const lists=()=>{$('#ap').replaceChildren(...AP.map(a=>new Option(`${a.n}（${a.id}）`,a.id)));$('#ql').replaceChildren(...[...new Set(F.map(f=>f.cs))].sort().map(c=>new Option(c)))};lists();$('#ap').onchange=e=>setAp(byId[e.target.value]);$('#only').onchange=e=>{only=e.target.checked;filter()};
+$('#q').onchange=e=>{const q=e.target.value.toUpperCase().replace(/[\s便]/g,'').replace(/^NH/,'ANA').replace(/^JL/,'JAL');if(!q)return;const rg=q.replace(/-/g,''),c=F.filter(f=>f.cs===q||REG[f.ac]&&REG[f.ac].replace(/-/g,'')===rg),f=c.find(f=>tt[f.e]>=T)||c[0]||F.find(f=>f.cs.startsWith(q));e.target.setCustomValidity(f?'':'この日のデータに見つかりません');e.target.reportValidity();if(f)pick(f,true)};$('#q').oninput=e=>e.target.setCustomValidity('');
 $('#cx').onclick=()=>pick(null);$('#fol').onclick=()=>setFollow(!follow);
 const side=v=>{$('#side').hidden=!v;$('#open').setAttribute('aria-expanded',v);$('#open').textContent=v?'閉じる':'空港・便を調べる'};$('#open').onclick=()=>side($('#side').hidden);let wideW=null;const resp=()=>{const w=innerWidth>=900;if(w!==wideW){wideW=w;side(w)}fit()};addEventListener('resize',resp);
 let dn=null;cv.addEventListener('pointerdown',e=>dn=[e.clientX,e.clientY]);cv.addEventListener('pointerup',e=>{if(!dn||Math.hypot(e.clientX-dn[0],e.clientY-dn[1])>6)return;const near=(L,r,p)=>{let b=null;for(const f of L){P.copy(p(f)).project(cam);const d=Math.hypot((P.x+1)/2*VW-e.clientX,(1-P.y)/2*VH-e.clientY);if(P.z<1&&d<r){r=d;b=f}}return b},f=near(airborne,20,f=>f.p);if(f)return pick(f);const a=near(AP,16,a=>a.v);if(a){setAp(a);side(true)}else pick(null)});
 addEventListener('keydown',e=>{if(/INPUT|SELECT|BUTTON|A/.test(e.target.tagName)&&e.target!==cv)return;if(e.code==='Space'){e.preventDefault();setPlay(!playing)}if(e.key==='ArrowRight'&&e.target===cv)T=Math.min(DAY-1,T+600);if(e.key==='ArrowLeft'&&e.target===cv)T=Math.max(0,T-600)});
 // ── 進行 ──
-document.querySelectorAll('#card details').forEach(d=>d.open=innerWidth>=900);resp();setAp(ap);go('all',true);if(matchMedia('(prefers-reduced-motion:reduce)').matches){T=36000;setPlay(false)}
+document.querySelectorAll('#card details').forEach(d=>d.open=innerWidth>=900);// ── 日付の切り替え：時刻・視点・空港はそのまま、便だけを入れ替える ──
+const dn2=d=>{const[y,m,k]=d.d.split('-').map(Number);return`${m}月${k}日（${'日月火水木金土'[new Date(Date.UTC(y,m-1,k)).getUTCDay()]}）${d.n}`};
+$('#day').append(...DAYS.map(d=>new Option(dn2(d),d.d)));
+function dayText(){const y=day.d.split('-');$('#day').value=day.d;txt('#sd',`${+y[0]}年${+y[1]}月${+y[2]}日`);txt('#sun',`東京の日の出 ${hm(RISE[0])}　日の入り ${hm(RISE[1])}`);txt('#dn',day.m);document.querySelectorAll('#cmp tr').forEach(r=>r.toggleAttribute('aria-current',r.dataset.d===day.d))}
+$('#cmp').replaceChildren(...DAYS.map(d=>{const r=document.createElement('tr');r.dataset.d=d.d;const[,m,k]=d.d.split('-'),b=document.createElement('button');b.textContent=`${+m}/${+k} ${d.n}`;b.onclick=()=>setDay(d.d);r.insertCell().append(b);for(const v of[d.k.reduce((a,b)=>a+b).toLocaleString(),d.w?d.w[0]+'分':'—',d.e?d.e[0]+'分':'—']){const c=r.insertCell();c.textContent=v;c.className='num'}return r}));
+let want=null;async function setDay(id){const d=DAYS.find(x=>x.d===id);want=id;if(!d||d===day)return dayText();txt('#msg','読み込み中…');let r;try{r=await load(id)}catch{if(want===id){want=null;dayText();txt('#msg','読み込めませんでした。もう一度選んでください')}return}if(want!==id)return;
+ pick(null);day=d;ingest(...r);weave();trails.geometry=tg;pins();apts.geometry=ag;bins();season();lists();timeline();airborne.length=0;setAp(byId[ap.id]||AP[0]);dayText();txt('#msg','')}
+$('#day').onchange=e=>setDay(e.target.value);dayText();
+resp();setAp(ap);go('all',true);if(matchMedia('(prefers-reduced-motion:reduce)').matches){T=36000;setPlay(false)}
 let last=performance.now(),fr=0;function frame(now,step){const dt=step??Math.min(.1,Math.max(0,(now-last)/1000));last=now;if(playing){T+=rate*dt;if(T>=DAY)T-=DAY}U.T.value=T;
  if(fly){fly.t=Math.min(1,fly.t+dt/1.4);const e=sm(0,1,fly.t);cam.position.lerpVectors(fly.a,fly.b,e);ctl.target.lerpVectors(fly.c,fly.d,e);cam.lookAt(ctl.target);if(fly.t>=1)fly=null}
  else{if(follow&&sel&&at(sel,T)){P.set(...sp(g[0],g[1],g[2]*HX,pa));Q.copy(P).sub(ctl.target).multiplyScalar(followIn>0?Math.min(1,dt*4):1);ctl.target.add(Q);cam.position.add(Q);if(followIn>0){followIn-=dt;const d=cam.position.distanceTo(ctl.target);if(d>22)cam.position.lerp(X.copy(ctl.target).add(Y.copy(cam.position).sub(ctl.target).setLength(18)),Math.min(1,dt*3.5))}}ctl.update()}
  U.dash.value=clamp(cam.position.distanceTo(ctl.target)*3.6,20,300);sky();range();planes();airports();cam.updateMatrixWorld();R.render(scene,cam);labels();txt('#clock',hm(T));txt('#now',`いま ${cnt.toLocaleString()} 機が飛行中`);txt('#say',say(T/3600));card();board();
  const c=$('#cr');if(c){const x=T/DAY*svg.clientWidth;c.setAttribute('width',x);$('#cu').setAttribute('x',x-1.5)}if(fr++%10===0){$('#scrub').value=T;$('#scrub').setAttribute('aria-valuetext',hm(T))}}
-window.app={frame,set:t=>{T=t},go,pick,F,AP,setPlay,setAp,info:()=>({T,cnt,seg:IDX.length,calls:R.info.render.calls,shown:pl.count})};
+window.app={frame,setDay,get F(){return F},get AP(){return AP},set:t=>{T=t},go,pick,setPlay,setAp,info:()=>({T,cnt,seg:IDX.length,calls:R.info.render.calls,shown:pl.count})};
 R.setAnimationLoop(t=>frame(t));$('#load').remove();
