@@ -6,7 +6,7 @@ const $=s=>document.querySelector(s),clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)
 const get=async f=>window.DATA?.[f]??(await fetch('data/'+f)).json();
 // 日付の一覧と地図は最初に、便と航跡は選んだ日だけ読む
 const [DAYS,land]=await Promise.all(['days.json','land.json'].map(get)),load=d=>Promise.all([get(d+'/flights.json'),get(d+'/tracks.json')]);
-let D,W,E,S,N,NP,tt,lo,la,al,F,AP,byId,REG,FLEET,day=DAYS.find(d=>d.d===new URLSearchParams(location.search).get('d'))||DAYS.at(-1);
+let D,W,E,S,N,NP,tt,lo,la,al,F,AP,byId,REG,FLEET,day=DAYS.find(d=>d.d===new URLSearchParams(location.search).get('d'))||DAYS.find(d=>d.d==='2026-12-29')||DAYS[0];
 function ingest(d,b64){D=d;const raw=new Uint16Array(Uint8Array.from(atob(b64[0]),c=>c.charCodeAt(0)).buffer);NP=raw.length/4;[W,E,S,N]=D.box;
  tt=new Float32Array(NP);lo=new Float32Array(NP);la=new Float32Array(NP);al=new Float32Array(NP);
  for(let i=0;i<NP;i++){tt[i]=raw[i]/65535*DAY;lo[i]=W+raw[NP+i]/65535*(E-W);la[i]=S+raw[2*NP+i]/65535*(N-S);al[i]=raw[3*NP+i]}
@@ -143,9 +143,9 @@ addEventListener('keydown',e=>{if(/INPUT|SELECT|BUTTON|A/.test(e.target.tagName)
 // ── 進行 ──
 document.querySelectorAll('#card details').forEach(d=>d.open=innerWidth>=900);// ── 日付の切り替え：時刻・視点・空港はそのまま、便だけを入れ替える ──
 const dn2=d=>{const[y,m,k]=d.d.split('-').map(Number);return`${m}月${k}日（${'日月火水木金土'[new Date(Date.UTC(y,m-1,k)).getUTCDay()]}）${d.n}`};
-$('#day').append(...DAYS.map(d=>new Option(dn2(d),d.d)));
+const GR=[...new Set(DAYS.map(d=>d.g))];$('#day').append(...GR.map(g=>{const e=document.createElement('optgroup');e.label=g;e.append(...DAYS.filter(d=>d.g===g).map(d=>new Option(dn2(d),d.d)));return e}));
 function dayText(){const y=day.d.split('-');$('#day').value=day.d;txt('#sd',`${+y[0]}年${+y[1]}月${+y[2]}日`);txt('#sun',`東京の日の出 ${hm(RISE[0])}　日の入り ${hm(RISE[1])}`);txt('#dn',day.m);document.querySelectorAll('#cmp tr').forEach(r=>r.toggleAttribute('aria-current',r.dataset.d===day.d))}
-$('#cmp').replaceChildren(...DAYS.map(d=>{const r=document.createElement('tr');r.dataset.d=d.d;const[,m,k]=d.d.split('-'),b=document.createElement('button');b.textContent=`${+m}/${+k} ${d.n}`;b.onclick=()=>setDay(d.d);r.insertCell().append(b);for(const v of[d.k.reduce((a,b)=>a+b).toLocaleString(),d.w?d.w[0]+'分':'—',d.e?d.e[0]+'分':'—']){const c=r.insertCell();c.textContent=v;c.className='num'}return r}));
+$('#cmp').replaceChildren(...DAYS.flatMap((d,i)=>{const hd=d.g!==DAYS[i-1]?.g&&document.createElement('tr');if(hd){const h=document.createElement('th');h.colSpan=4;h.scope='rowgroup';h.textContent=d.g;hd.append(h)}const r=document.createElement('tr');r.dataset.d=d.d;const[,m,k]=d.d.split('-'),b=document.createElement('button');b.textContent=`${+m}/${+k} ${d.n}`;b.onclick=()=>setDay(d.d);r.insertCell().append(b);for(const v of[d.k.reduce((a,b)=>a+b).toLocaleString(),d.w?d.w[0]+'分':'—',d.e?d.e[0]+'分':'—']){const c=r.insertCell();c.textContent=v;c.className='num'}return hd?[hd,r]:[r]}));
 let want=null;async function setDay(id){const d=DAYS.find(x=>x.d===id);want=id;if(!d||d===day)return dayText();txt('#msg','読み込み中…');let r;try{r=await load(id)}catch{if(want===id){want=null;dayText();txt('#msg','読み込めませんでした。もう一度選んでください')}return}if(want!==id)return;
  pick(null);day=d;ingest(...r);weave();trails.geometry=tg;pins();apts.geometry=ag;bins();season();lists();timeline();airborne.length=0;setAp(byId[ap.id]||AP[0]);dayText();txt('#msg','')}
 $('#day').onchange=e=>setDay(e.target.value);dayText();
